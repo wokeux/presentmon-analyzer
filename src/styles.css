@@ -70,6 +70,7 @@ h1 { margin: 10px 0 0; font-size: 31px; line-height: 1.12; letter-spacing: -.045
 
 .content { flex: 1 1 auto; min-width: 0; height: 100%; overflow-y: auto; padding: 39px 46px 80px; }
 .content > * { max-width: 1448px; margin-left: auto; margin-right: auto; }
+.result-export { width: 100%; }
 .capture-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 28px; }
 .capture-heading h1 { font-size: 25px; }
 .capture-controls { display: flex; align-items: flex-end; justify-content: flex-end; gap: 10px; }
@@ -94,16 +95,8 @@ h1 { margin: 10px 0 0; font-size: 31px; line-height: 1.12; letter-spacing: -.045
 .block-heading { min-height: 45px; display: flex; align-items: center; padding: 0 15px; border-bottom: 1px solid var(--border); color: #dedee0; font-size: 12px; font-weight: 600; }
 .row-heading { justify-content: space-between; gap: 14px; }
 .row-heading em { margin-left: 7px; color: var(--faint); font-size: 10px; font-style: normal; font-weight: 400; }
-.segmented { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 5px; background: #0d0d0f; }
-.segmented button { border: 0; border-radius: 3px; padding: 5px 8px; background: transparent; color: var(--faint); cursor: pointer; font-size: 10px; }
-.segmented button.active { background: var(--panel-3); color: var(--text); }
-.chart-wrap { position: relative; height: 301px; padding: 8px 12px 0; }
+.chart-wrap { position: relative; height: 301px; padding: 14px 12px 0; }
 .chart { width: 100%; height: 272px; }
-.chart-legend { display: flex; align-items: center; gap: 14px; height: 20px; padding: 0 4px; color: var(--muted); font-size: 11px; }
-.chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
-.chart-legend i { display: inline-block; width: 16px; height: 1px; }
-.chart-legend .app-line { background: #c5c5c8; }
-.chart-legend .display-line { background: repeating-linear-gradient(to right, #77777c 0 5px, transparent 5px 8px); }
 .chart-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--faint); font-size: 12px; }
 .uplot { background: transparent; }
 .metadata-stack { display: flex; flex-direction: column; gap: 9px; }
@@ -128,7 +121,8 @@ h1 { margin: 10px 0 0; font-size: 31px; line-height: 1.12; letter-spacing: -.045
 .metric-name { display: flex; min-width: 0; align-items: center; gap: 7px; overflow: visible; color: #d8d8da; }
 .metric-name > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .metric-type { color: var(--faint); }
-.metric-help { position: relative; display: inline-grid; flex: 0 0 auto; width: 15px; height: 15px; place-items: center; border: 1px solid var(--border-strong); border-radius: 50%; color: var(--muted); font-family: ui-sans-serif, sans-serif; font-size: 9px; font-weight: 700; cursor: help; outline: none; }
+.metric-help { position: relative; display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 15px; height: 15px; border: 1px solid var(--border-strong); border-radius: 50%; color: var(--muted); font-family: ui-sans-serif, sans-serif; font-size: 9px; font-weight: 700; line-height: 1; cursor: help; outline: none; }
+.metric-help-icon { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; line-height: 1; transform: translateY(-.25px); }
 .metric-help:hover, .metric-help:focus { border-color: #a2a2a6; color: var(--text); }
 .metric-tooltip { position: absolute; z-index: 5; left: 22px; top: 50%; width: 250px; padding: 9px 10px; border: 1px solid var(--border-strong); border-radius: 5px; background: #19191b; color: #d7d7da; font-family: ui-sans-serif, sans-serif; font-size: 11px; font-weight: 400; line-height: 1.45; white-space: normal; box-shadow: 0 10px 28px rgba(0, 0, 0, .35); opacity: 0; pointer-events: none; transform: translateY(-50%) translateX(-3px); transition: opacity .12s ease, transform .12s ease; }
 .metric-help:hover .metric-tooltip, .metric-help:focus .metric-tooltip { opacity: 1; transform: translateY(-50%) translateX(0); }

@@ -13,26 +13,26 @@ const formatNumber = (value: number | undefined, digits = 1) => value === undefi
 const formatDuration = (seconds: number | undefined) => seconds === undefined ? '—' : seconds < 60 ? `${seconds.toFixed(1)} s` : `${Math.floor(seconds / 60)}m ${(seconds % 60).toFixed(0)}s`
 const titleCase = (value: string) => value.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]/g, ' ')
 const metricDescriptions: Record<string, string> = {
-  application: 'The executable or application that submitted the present call.',
-  processid: 'The Windows process ID for the captured application.',
-  swapchainaddress: 'The DirectX swap-chain address associated with this present stream.',
-  frametime: 'Application frame time recorded by PresentMon, in milliseconds. Lower and more consistent values indicate smoother frame pacing.',
-  msbetweenpresents: 'Time between consecutive application present calls. Lower and more consistent values indicate smoother frame pacing.',
-  presentedframetime: 'Application frame time recorded by PresentMon, in milliseconds.',
-  msbetweendisplaychange: 'Time between display changes, in milliseconds. This reflects the pacing of frames that reached the display.',
-  displayedtime: 'How long the frame was displayed, in milliseconds.',
-  displayedframetime: 'Displayed frame time in milliseconds for frames that reached the display.',
-  presentmode: 'The presentation or flip model used by the swap chain, such as Hardware: Independent Flip or Composed: Flip.',
-  presentruntime: 'The graphics runtime that submitted the present, such as DXGI, D3D9, Vulkan, or OpenGL.',
-  frametype: 'PresentMon’s classification of the frame, including generated or application-rendered frames.',
-  syncinterval: 'The requested vertical-sync interval for the present call.',
-  allowstearing: 'Whether the present call permits tearing when the display mode allows it.',
-  cpustarttime: 'CPU timestamp at the beginning of the present event.',
-  cpubusy: 'CPU busy time reported for the frame, in milliseconds.',
-  gpubusy: 'GPU busy time reported for the frame, in milliseconds.',
+  application: 'The executable that issued this present call. Separate applications or processes in one CSV are analyzed as separate capture groups.',
+  processid: 'The Windows process identifier of the application that issued the present call. It distinguishes separate running instances of the same executable.',
+  swapchainaddress: 'The memory address of the DirectX swap chain used for this presentation stream. A new address usually means a different window, display surface, or swap chain.',
+  frametime: 'The elapsed time between this application frame and the previous one, in milliseconds. Lower and more consistent frame times mean smoother pacing; 16.7 ms corresponds to 60 FPS.',
+  msbetweenpresents: 'The time between consecutive calls to Present by the application, in milliseconds. It shows how regularly the game submits frames to the graphics system.',
+  presentedframetime: 'The interval between application frames that were actually presented, in milliseconds. This can differ from Frame Time when frames are dropped or generated.',
+  msbetweendisplaychange: 'The time between visible display changes, in milliseconds. It reflects the pacing of frames that reached the screen rather than every frame the application submitted.',
+  displayedtime: 'How long this frame remained visible on the display, in milliseconds. It can be longer than one refresh interval when the display repeats a frame.',
+  displayedframetime: 'The frame interval for frames confirmed as displayed, in milliseconds. Use it to judge what the viewer actually saw when it is available.',
+  presentmode: 'The presentation path chosen by Windows and the driver. Independent Flip usually bypasses desktop composition; Composed Flip passes through the Desktop Window Manager and can add overhead.',
+  presentruntime: 'The graphics API/runtime that submitted the present call, such as DXGI for DirectX, Vulkan, D3D9, or OpenGL.',
+  frametype: 'PresentMon’s classification of whether the row represents an application-rendered frame or a generated/interpolated frame. It is kept in the full metrics table for reference.',
+  syncinterval: 'The requested number of display refresh intervals to wait before presenting. A value of 1 generally requests v-sync; 0 requests no refresh wait.',
+  allowstearing: 'Whether this present call was allowed to tear instead of waiting for a display refresh. It only takes effect when the operating system, driver, and display mode permit it.',
+  cpustarttime: 'The CPU timestamp, in seconds from the start of the capture, when PresentMon recorded the start of this present event.',
+  cpubusy: 'The amount of CPU execution time used by the captured process during this frame interval, in milliseconds. This is time the process was actively running on CPU cores—not time spent sleeping, waiting for the GPU, or waiting on other work. Multi-threaded CPU work can make it exceed the frame interval.',
+  gpubusy: 'The amount of GPU time spent executing the application’s work for this frame, in milliseconds. It is GPU execution time, not the total wall-clock frame time; CPU and GPU work can overlap.',
 }
 
-const metricDescription = (name: string) => metricDescriptions[name.toLowerCase().replace(/[^a-z0-9]/g, '')] ?? `Values recorded by PresentMon for the ${titleCase(name)} column.`
+const metricDescription = (name: string) => metricDescriptions[name.toLowerCase().replace(/[^a-z0-9]/g, '')] ?? `This is the ${titleCase(name)} field as recorded in the source CSV. This build does not have a verified PresentMon-specific definition for it, so do not infer meaning from the value alone.`
 const fileStem = (value: string) => value.replace(/\.csv$/i, '').replace(/[^a-z0-9._-]+/gi, '-').replace(/^-+|-+$/g, '') || 'presentmon-results'
 
 const download = (blob: Blob, name: string) => {
@@ -83,8 +83,6 @@ const reportText = (capture: CaptureRecord, group: GroupAnalysis) => {
     '',
     ...distributionText('Present runtime', group.runtimes),
     '',
-    ...distributionText('Frame type', group.frameTypes),
-    '',
     'All metrics',
     ...metrics,
   ].join('\n')
@@ -94,7 +92,7 @@ function UploadIcon() {
   return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14.5v3A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5v-3" /></svg>
 }
 
-function Chart({ appSeries, displaySeries, mode }: { appSeries: SeriesPoint[]; displaySeries: SeriesPoint[]; mode: 'frame' | 'fps' | 'distribution' }) {
+function Chart({ appSeries }: { appSeries: SeriesPoint[] }) {
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   useEffect(() => {
@@ -109,26 +107,22 @@ function Chart({ appSeries, displaySeries, mode }: { appSeries: SeriesPoint[]; d
   useEffect(() => {
     if (!ref.current || !width) return
     const app = appSeries.filter((point) => Number.isFinite(point.value))
-    const display = displaySeries.filter((point) => Number.isFinite(point.value))
-    const firstTime = Math.min(...[...app, ...display].map((point) => point.time))
-    const valuesFor = (points: SeriesPoint[]) => new Map(points.map((point) => [point.time - firstTime, mode === 'fps' ? 1000 / point.value : point.value]))
-    const appByTime = valuesFor(app)
-    const displayByTime = valuesFor(display)
-    const x = [...new Set([...appByTime.keys(), ...displayByTime.keys()])].sort((a, b) => a - b)
-    const appValues = x.map((time) => appByTime.get(time) ?? null)
-    const displayValues = x.map((time) => displayByTime.get(time) ?? null)
-    const series: uPlot.Series[] = [{}, { label: mode === 'frame' ? 'Application' : 'Application FPS', stroke: '#c5c5c8', width: 1, spanGaps: false, points: { show: false } }, ...(display.length ? [{ label: mode === 'frame' ? 'Display' : 'Display FPS', stroke: '#77777c', width: 1, dash: [5, 4], spanGaps: false, points: { show: false } }] : [])]
+    if (!app.length) return
+    const firstTime = app[0].time
+    const x = app.map((point) => point.time - firstTime)
+    const appValues = app.map((point) => point.value)
+    const series: uPlot.Series[] = [{}, { label: 'Frame time', stroke: '#c5c5c8', width: 1, spanGaps: false, points: { show: false } }]
     const plot = new uPlot({
       width, height: 272,
       cursor: { drag: { x: true, y: false } },
       scales: { x: { time: true }, y: { auto: true } },
-      axes: [{ stroke: '#67676d', grid: { stroke: '#252528', width: 1 }, ticks: { stroke: '#252528' }, font: '11px ui-monospace, monospace', values: (_u, values) => values.map((value) => `${value.toFixed(1)}s`) }, { stroke: '#67676d', grid: { stroke: '#252528', width: 1 }, ticks: { stroke: '#252528' }, font: '11px ui-monospace, monospace', values: (_u, values) => values.map((value) => mode === 'fps' ? `${value.toFixed(0)} fps` : `${value.toFixed(1)} ms`) }],
+      axes: [{ stroke: '#67676d', grid: { stroke: '#252528', width: 1 }, ticks: { stroke: '#252528' }, font: '11px ui-monospace, monospace', values: (_u, values) => values.map((value) => `${value.toFixed(1)}s`) }, { stroke: '#67676d', grid: { stroke: '#252528', width: 1 }, ticks: { stroke: '#252528' }, font: '11px ui-monospace, monospace', values: (_u, values) => values.map((value) => `${value.toFixed(1)} ms`) }],
       series,
       legend: { show: false },
-    }, [x, appValues, ...(display.length ? [displayValues] : [])], ref.current)
+    }, [x, appValues], ref.current)
     return () => plot.destroy()
-  }, [appSeries, displaySeries, mode, width])
-  return <div className="chart-wrap"><div className="chart-legend"><span><i className="app-line" />Application</span>{displaySeries.length > 0 && <span><i className="display-line" />Display</span>}</div><div className="chart" ref={ref} />{!appSeries.length && !displaySeries.length && <div className="chart-empty">No usable timing series available.</div>}</div>
+  }, [appSeries, width])
+  return <div className="chart-wrap"><div className="chart" ref={ref} />{!appSeries.length && <div className="chart-empty">No usable frame-time series available.</div>}</div>
 }
 
 function MetricCard({ label, value, unit, note, quiet = false }: { label: string; value: string; unit?: string; note?: string; quiet?: boolean }) {
@@ -141,7 +135,7 @@ function Distribution({ title, items }: { title: string; items: Array<{ label: s
 }
 
 function MetricHelp({ name }: { name: string }) {
-  return <span className="metric-help" tabIndex={0} aria-label={`About ${titleCase(name)}`}><span aria-hidden="true">i</span><span className="metric-tooltip" role="tooltip">{metricDescription(name)}</span></span>
+  return <span className="metric-help" tabIndex={0} aria-label={`About ${titleCase(name)}`}><span className="metric-help-icon" aria-hidden="true">i</span><span className="metric-tooltip" role="tooltip">{metricDescription(name)}</span></span>
 }
 
 function MetricTable({ metrics }: { metrics: MetricSummary[] }) {
@@ -151,7 +145,6 @@ function MetricTable({ metrics }: { metrics: MetricSummary[] }) {
 }
 
 function CaptureView({ capture, group, onGroupChange }: { capture: CaptureRecord; group: GroupAnalysis; onGroupChange: (key: string) => void }) {
-  const [chartMode, setChartMode] = useState<'frame' | 'fps' | 'distribution'>('frame')
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
   const resultRef = useRef<HTMLDivElement>(null)
@@ -162,7 +155,21 @@ function CaptureView({ capture, group, onGroupChange }: { capture: CaptureRecord
     setExportError(null)
     setExporting(true)
     try {
-      const canvas = await html2canvas(resultRef.current, { backgroundColor: '#0a0a0b', scale: 2, logging: false, useCORS: true, windowWidth: resultRef.current.scrollWidth, windowHeight: resultRef.current.scrollHeight })
+      const target = resultRef.current
+      const width = Math.ceil(target.scrollWidth)
+      const height = Math.ceil(target.scrollHeight)
+      const canvas = await html2canvas(target, {
+        backgroundColor: '#0a0a0b',
+        scale: 2,
+        logging: false,
+        useCORS: true,
+        width,
+        height,
+        windowWidth: width,
+        windowHeight: height,
+        scrollX: -window.scrollX,
+        scrollY: -window.scrollY,
+      })
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
       if (!blob) throw new Error('The image could not be created.')
       download(blob, `${fileStem(capture.fileName)}-results.png`)
@@ -173,7 +180,29 @@ function CaptureView({ capture, group, onGroupChange }: { capture: CaptureRecord
     }
   }
   const exportText = () => download(new Blob([reportText(capture, group)], { type: 'text/plain;charset=utf-8' }), `${fileStem(capture.fileName)}-results.txt`)
-  return <main className="content"><div className="result-export" ref={resultRef}><div className="capture-heading"><div><div className="eyebrow">Capture analysis</div><h1>{group.appName || capture.fileName}</h1><p className="subline">{capture.fileName} <span>·</span> {formatBytes(capture.fileSize)} <span>·</span> {formatDuration(group.duration)} <span>·</span> {group.rowCount.toLocaleString()} rows</p></div><div className="capture-controls">{capture.groups.length > 1 && <label className="group-picker">Source group<select value={capture.groups.find((entry) => entry.analysis === group)?.key ?? capture.groups[0].key} onChange={(event) => onGroupChange(event.target.value)}>{capture.groups.map((entry) => <option value={entry.key} key={entry.key}>{entry.label} · {entry.analysis.rowCount.toLocaleString()} rows</option>)}</select></label>}<div className="export-actions" data-html2canvas-ignore="true"><button className="text-button" disabled={exporting} onClick={() => void exportPng()}>{exporting ? 'Preparing PNG…' : 'Download PNG'}</button><button className="text-button" onClick={exportText}>Download .txt</button></div></div></div>{exportError && <div className="export-error" data-html2canvas-ignore="true">{exportError}</div>}<section className="metric-grid"><MetricCard label="Average FPS" value={formatNumber(app.averageFps)} unit=" fps" note="application presents" /><MetricCard label="1% low" value={formatNumber(app.low1)} unit=" fps" note="slowest 1% of frames" /><MetricCard label="0.1% low" value={formatNumber(app.low01)} unit=" fps" note="slowest 0.1% of frames" /><MetricCard label="Stutter" value={formatNumber(app.stutterPercent)} unit="%" note={app.stutterThreshold ? `frames > ${app.stutterThreshold.toFixed(1)} ms` : 'not available'} /><MetricCard label="Frame time" value={formatNumber(app.averageFrameTime)} unit=" ms" note={`${app.validFrames.toLocaleString()} valid frames`} quiet />{display && <MetricCard label="Displayed FPS" value={formatNumber(display.averageFps)} unit=" fps" note="display timing" quiet />}</section><div className="insight-grid"><section className="data-block chart-block"><div className="block-heading row-heading"><span>Frame pacing</span><div className="segmented">{(['frame', 'fps', 'distribution'] as const).map((mode) => <button className={chartMode === mode ? 'active' : ''} key={mode} onClick={() => setChartMode(mode)}>{mode === 'frame' ? 'Frame time' : mode === 'fps' ? 'FPS' : 'Distribution'}</button>)}</div></div>{chartMode === 'distribution' ? <Distribution title="Present modes" items={group.presentModes} /> : <Chart appSeries={group.appSeries} displaySeries={group.displaySeries} mode={chartMode} />}</section><section className="metadata-stack"><Distribution title="Present mode / flip model" items={group.presentModes} /><Distribution title="Present runtime" items={group.runtimes} /><Distribution title="Frame type" items={group.frameTypes} /></section></div><section className="data-block stats-block"><div className="block-heading">Timing detail</div><div className="stats-line"><span><b>Median</b>{formatNumber(app.medianFrameTime)} ms</span><span><b>P95</b>{formatNumber(app.p95FrameTime)} ms</span><span><b>P99</b>{formatNumber(app.p99FrameTime)} ms</span><span><b>Worst</b>{formatNumber(app.maxFrameTime)} ms</span><span><b>Generated</b>{group.generatedFrames.toLocaleString()}</span><span><b>Displayed rows</b>{group.displayedRows.toLocaleString()}</span><span><b>Missing display</b>{group.droppedRows.toLocaleString()}</span></div></section><MetricTable metrics={group.metrics} /></div></main>
+  return <main className="content">
+    <div className="result-export" ref={resultRef}>
+      <div className="capture-heading">
+        <div>
+          <div className="eyebrow">Capture analysis</div>
+          <h1>{group.appName || capture.fileName}</h1>
+          <p className="subline">{capture.fileName} <span>·</span> {formatBytes(capture.fileSize)} <span>·</span> {formatDuration(group.duration)} <span>·</span> {group.rowCount.toLocaleString()} rows</p>
+        </div>
+        <div className="capture-controls">
+          {capture.groups.length > 1 && <label className="group-picker">Source group<select value={capture.groups.find((entry) => entry.analysis === group)?.key ?? capture.groups[0].key} onChange={(event) => onGroupChange(event.target.value)}>{capture.groups.map((entry) => <option value={entry.key} key={entry.key}>{entry.label} · {entry.analysis.rowCount.toLocaleString()} rows</option>)}</select></label>}
+          <div className="export-actions" data-html2canvas-ignore="true"><button className="text-button" disabled={exporting} onClick={() => void exportPng()}>{exporting ? 'Preparing PNG…' : 'Download PNG'}</button><button className="text-button" onClick={exportText}>Download .txt</button></div>
+        </div>
+      </div>
+      {exportError && <div className="export-error" data-html2canvas-ignore="true">{exportError}</div>}
+      <section className="metric-grid"><MetricCard label="Average FPS" value={formatNumber(app.averageFps)} unit=" fps" note="application presents" /><MetricCard label="1% low" value={formatNumber(app.low1)} unit=" fps" note="slowest 1% of frames" /><MetricCard label="0.1% low" value={formatNumber(app.low01)} unit=" fps" note="slowest 0.1% of frames" /><MetricCard label="Stutter" value={formatNumber(app.stutterPercent)} unit="%" note={app.stutterThreshold ? `frames > ${app.stutterThreshold.toFixed(1)} ms` : 'not available'} /><MetricCard label="Frame time" value={formatNumber(app.averageFrameTime)} unit=" ms" note={`${app.validFrames.toLocaleString()} valid frames`} quiet />{display && <MetricCard label="Displayed FPS" value={formatNumber(display.averageFps)} unit=" fps" note="display timing" quiet />}</section>
+      <div className="insight-grid">
+        <section className="data-block chart-block"><div className="block-heading">Frame pacing</div><Chart appSeries={group.appSeries} /></section>
+        <section className="metadata-stack"><Distribution title="Present mode / flip model" items={group.presentModes} /><Distribution title="Present runtime" items={group.runtimes} /></section>
+      </div>
+      <section className="data-block stats-block"><div className="block-heading">Timing detail</div><div className="stats-line"><span><b>Median</b>{formatNumber(app.medianFrameTime)} ms</span><span><b>P95</b>{formatNumber(app.p95FrameTime)} ms</span><span><b>P99</b>{formatNumber(app.p99FrameTime)} ms</span><span><b>Worst</b>{formatNumber(app.maxFrameTime)} ms</span><span><b>Generated</b>{group.generatedFrames.toLocaleString()}</span><span><b>Displayed rows</b>{group.displayedRows.toLocaleString()}</span><span><b>Missing display</b>{group.droppedRows.toLocaleString()}</span></div></section>
+      <MetricTable metrics={group.metrics} />
+    </div>
+  </main>
 }
 
 function CompareView({ captures, getGroup }: { captures: CaptureRecord[]; getGroup: (capture: CaptureRecord) => GroupAnalysis }) {
